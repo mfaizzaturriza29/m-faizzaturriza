@@ -1,0 +1,282 @@
+{
+  "entities": {
+    "AdminAccount": {
+      "title": "AdminAccount",
+      "description": "Verified application administrator account bound to the authorized Admin email and NIK 1106142906000001.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "nik": { "type": "string" },
+        "email": { "type": "string" },
+        "nama": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "nik", "email", "nama", "createdAt", "updatedAt"]
+    },
+    "VillageOfficial": {
+      "title": "VillageOfficial",
+      "description": "Official Gampong Lon Baroh personnel record designated exclusively by the Admin to access the Perangkat Desa portal.",
+      "type": "object",
+      "properties": {
+        "nik": { "type": "string" },
+        "namaLengkap": { "type": "string" },
+        "jabatan": {
+          "type": "string",
+          "enum": [
+            "Kepala Desa (Kades / Keuchik)",
+            "Sekretaris Desa (Sekdes)",
+            "Kaur Keuangan",
+            "Kasi Pemerintahan",
+            "Kasi Pelayanan",
+            "Kaur Pembangunan",
+            "Kepala Dusun",
+            "Ketua Pemuda",
+            "Babinsa",
+            "Bhabinkamtibmas"
+          ]
+        },
+        "dusunTugas": { "type": "string" },
+        "aktif": { "type": "boolean" },
+        "boundUid": { "type": "string" },
+        "addedByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["nik", "namaLengkap", "jabatan", "dusunTugas", "aktif", "boundUid", "addedByUid", "createdAt", "updatedAt"]
+    },
+    "CitizenProfile": {
+      "title": "CitizenProfile",
+      "description": "Citizen identity profile registered with Nama, NIK, and optional No. KTA (empty for general Masyarakat, filled for Keamanan).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "nik": { "type": "string" },
+        "namaLengkap": { "type": "string" },
+        "noKta": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "nik", "namaLengkap", "noKta", "createdAt", "updatedAt"]
+    },
+    "UserAccountSession": {
+      "title": "UserAccountSession",
+      "description": "Verified portal session binding a Firebase UID to an active role (admin, perangkat, keamanan, or masyarakat) and NIK.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "role": { "type": "string", "enum": ["admin", "perangkat", "masyarakat", "keamanan"] },
+        "nik": { "type": "string" },
+        "namaLengkap": { "type": "string" },
+        "jabatan": { "type": "string" },
+        "noKta": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "role", "nik", "namaLengkap", "jabatan", "noKta", "createdAt", "updatedAt"]
+    },
+    "SeedMeta": {
+      "title": "SeedMeta",
+      "description": "Tracks whether initial resident data from the Lon Baroh BIP-WNI PDF has been seeded into cloud storage.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "seededComplete": { "type": "boolean" },
+        "totalSeeded": { "type": "integer" },
+        "sourceFile": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "seededComplete", "totalSeeded", "sourceFile", "createdAt", "updatedAt"]
+    },
+    "GampongResident": {
+      "title": "GampongResident",
+      "description": "Civil registry record of a resident of Gampong Lon Baroh accessible strictly by authorized Admin or Perangkat Desa.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "updatedByUid": { "type": "string" },
+        "noUrut": { "type": "integer" },
+        "namaLengkap": { "type": "string" },
+        "nik": { "type": "string" },
+        "noKk": { "type": "string" },
+        "tempatLahir": { "type": "string" },
+        "tanggalLahir": { "type": "string" },
+        "jenisKelamin": { "type": "string", "enum": ["Lk", "Pr"] },
+        "shdk": { "type": "string" },
+        "agama": { "type": "string" },
+        "pendidikan": { "type": "string" },
+        "pekerjaan": { "type": "string" },
+        "namaAyah": { "type": "string" },
+        "namaIbu": { "type": "string" },
+        "alamat": { "type": "string" },
+        "rtRw": { "type": "string" },
+        "dusun": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "updatedByUid", "noUrut", "namaLengkap", "nik", "noKk",
+        "tempatLahir", "tanggalLahir", "jenisKelamin", "shdk", "agama",
+        "pendidikan", "pekerjaan", "namaAyah", "namaIbu", "alamat",
+        "rtRw", "dusun", "createdAt", "updatedAt"
+      ]
+    },
+    "GampongLetter": {
+      "title": "GampongLetter",
+      "description": "Official village cover or attestation letter accessible strictly by authorized Admin or Perangkat Desa.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "updatedByUid": { "type": "string" },
+        "nomorSurat": { "type": "string" },
+        "jenisSurat": { "type": "string" },
+        "pendudukId": { "type": "string" },
+        "namaPemohon": { "type": "string" },
+        "nikPemohon": { "type": "string" },
+        "noKkPemohon": { "type": "string" },
+        "tempatTanggalLahir": { "type": "string" },
+        "jenisKelamin": { "type": "string" },
+        "agama": { "type": "string" },
+        "pekerjaan": { "type": "string" },
+        "alamatPemohon": { "type": "string" },
+        "dusunPemohon": { "type": "string" },
+        "keperluan": { "type": "string" },
+        "keteranganTambahan": { "type": "string" },
+        "namaPejabat": { "type": "string" },
+        "jabatanPejabat": { "type": "string" },
+        "tanggalSurat": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "updatedByUid", "nomorSurat", "jenisSurat", "pendudukId",
+        "namaPemohon", "nikPemohon", "noKkPemohon", "tempatTanggalLahir",
+        "jenisKelamin", "agama", "pekerjaan", "alamatPemohon", "dusunPemohon",
+        "keperluan", "keteranganTambahan", "namaPejabat", "jabatanPejabat",
+        "tanggalSurat", "createdAt", "updatedAt"
+      ]
+    },
+    "VillageAnnouncement": {
+      "title": "VillageAnnouncement",
+      "description": "Village agenda, notice, or service announcement published by village officials for residents.",
+      "type": "object",
+      "properties": {
+        "judul": { "type": "string" },
+        "kategori": { "type": "string", "enum": ["Agenda", "Pengumuman", "Pelayanan", "Bantuan", "Keamanan"] },
+        "isi": { "type": "string" },
+        "tanggalKegiatan": { "type": "string" },
+        "lokasi": { "type": "string" },
+        "authorUid": { "type": "string" },
+        "authorName": { "type": "string" },
+        "authorJabatan": { "type": "string" },
+        "penting": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "judul", "kategori", "isi", "tanggalKegiatan", "lokasi",
+        "authorUid", "authorName", "authorJabatan", "penting", "createdAt", "updatedAt"
+      ]
+    },
+    "CitizenLetterRequest": {
+      "title": "CitizenLetterRequest",
+      "description": "Letter request submitted by a citizen to Gampong Lon Baroh village officials.",
+      "type": "object",
+      "properties": {
+        "applicantUid": { "type": "string" },
+        "applicantNik": { "type": "string" },
+        "applicantNama": { "type": "string" },
+        "applicantKta": { "type": "string" },
+        "jenisSurat": { "type": "string" },
+        "keperluan": { "type": "string" },
+        "catatanPemohon": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "diproses", "selesai", "ditolak"] },
+        "nomorSuratTerbit": { "type": "string" },
+        "tanggapanPerangkat": { "type": "string" },
+        "handledByUid": { "type": "string" },
+        "handledByName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "applicantUid", "applicantNik", "applicantNama", "applicantKta",
+        "jenisSurat", "keperluan", "catatanPemohon", "status",
+        "nomorSuratTerbit", "tanggapanPerangkat", "handledByUid", "handledByName",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "CitizenReport": {
+      "title": "CitizenReport",
+      "description": "Resident report or feedback submitted to village officials and security personnel.",
+      "type": "object",
+      "properties": {
+        "reporterUid": { "type": "string" },
+        "reporterNik": { "type": "string" },
+        "reporterNama": { "type": "string" },
+        "reporterKta": { "type": "string" },
+        "kategori": {
+          "type": "string",
+          "enum": ["Infrastruktur", "Keamanan & Ketertiban", "Kebersihan", "Sosial", "Pelayanan", "Lainnya"]
+        },
+        "judul": { "type": "string" },
+        "lokasi": { "type": "string" },
+        "isiLaporan": { "type": "string" },
+        "status": { "type": "string", "enum": ["terkirim", "ditinjau", "selesai", "ditolak"] },
+        "tanggapanPerangkat": { "type": "string" },
+        "handledByUid": { "type": "string" },
+        "handledByName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "reporterUid", "reporterNik", "reporterNama", "reporterKta",
+        "kategori", "judul", "lokasi", "isiLaporan", "status",
+        "tanggapanPerangkat", "handledByUid", "handledByName",
+        "createdAt", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminAccount" },
+      "description": "Authorized application administrator record (NIK 1106142906000001)."
+    },
+    "/village_officials/{nik}": {
+      "schema": { "$ref": "#/entities/VillageOfficial" },
+      "description": "Registry of village officials authorized by Admin, keyed by 16-digit NIK."
+    },
+    "/citizen_profiles/{nik}": {
+      "schema": { "$ref": "#/entities/CitizenProfile" },
+      "description": "Registered citizen security profiles (Nama, NIK, No. KTA)."
+    },
+    "/user_accounts/{uid}": {
+      "schema": { "$ref": "#/entities/UserAccountSession" },
+      "description": "Verified active portal role binding per Firebase UID."
+    },
+    "/gampong_data/{gampongId}/meta/{metaId}": {
+      "schema": { "$ref": "#/entities/SeedMeta" },
+      "description": "Official village registry seed state metadata."
+    },
+    "/gampong_data/{gampongId}/residents/{residentId}": {
+      "schema": { "$ref": "#/entities/GampongResident" },
+      "description": "Shared Gampong Lon Baroh civil registry accessible strictly to Admin & Perangkat Desa."
+    },
+    "/gampong_data/{gampongId}/letters/{letterId}": {
+      "schema": { "$ref": "#/entities/GampongLetter" },
+      "description": "Issued official village letters accessible strictly to Admin & Perangkat Desa."
+    },
+    "/village_announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/VillageAnnouncement" },
+      "description": "Public village agenda and announcements created by Perangkat Desa."
+    },
+    "/letter_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/CitizenLetterRequest" },
+      "description": "Citizen letter requests scoped to applicant UID and readable by Perangkat Desa."
+    },
+    "/citizen_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/CitizenReport" },
+      "description": "Citizen complaints and reports scoped to reporter UID and readable by Perangkat Desa."
+    }
+  }
+}

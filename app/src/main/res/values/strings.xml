@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">Desa Lon Baroh</string>
+    <string name="app_subtitle">Gampong Lon Baroh • Lembah Seulawah</string>
+    <string name="sign_in_title">Portal Kependudukan Desa Lon Baroh</string>
+    <string name="sign_in_subtitle">Masuk dengan akun Google lalu verifikasi NIK Anda untuk diarahkan otomatis ke Portal Perangkat Desa atau Portal Masyarakat Gampong Lon Baroh.</string>
+    <string name="sign_in_google_cta">Masuk dengan Google</string>
+    <string name="nav_beranda">Beranda</string>
+    <string name="nav_warga">Warga</string>
+    <string name="nav_surat">Surat</string>
+    <string name="nav_statistik">Statistik</string>
+    <string name="nav_layanan">Layanan</string>
+    <string name="nav_info_desa">Info &amp; Agenda</string>
+    <string name="nav_kamtibmas">Keamanan</string>
+    <string name="nav_ajukan_surat">Ajukan Surat</string>
+    <string name="nav_lapor_desa">Lapor Desa</string>
+    <string name="error_generic">Terjadi kesalahan. Silakan coba lagi.</string>
+</resources>

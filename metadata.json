@@ -1,0 +1,6 @@
+{
+  "name": "Desa Lon Baroh",
+  "description": "Aplikasi pengelolaan data kependudukan Gampong Lon Baroh, cetak surat pengantar otomatis, dan statistik demografi dengan database lokal dan sinkronisasi cloud.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

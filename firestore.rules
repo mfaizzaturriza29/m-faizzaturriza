@@ -1,0 +1,728 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidNik(nik) {
+      return nik is string && nik.size() == 16 && nik.matches('^[0-9]{16}$');
+    }
+
+    function isValidCodeId(codeId) {
+      return codeId is string && codeId.size() == 8 && codeId.matches('^[A-Z0-9]{8}$');
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isBootstrapAdminEmail() {
+      return isSignedIn() &&
+             ('email' in request.auth.token) &&
+             ('email_verified' in request.auth.token) &&
+             request.auth.token.email == 'mfaizzaturriza29@gmail.com' &&
+             request.auth.token.email_verified == true;
+    }
+
+    function isSuperAdmin() {
+      return isBootstrapAdminEmail() ||
+             (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function hasValidOfficialSession() {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/user_accounts/$(request.auth.uid)) &&
+             get(/databases/$(database)/documents/user_accounts/$(request.auth.uid)).data.role == 'perangkat' &&
+             isValidNik(get(/databases/$(database)/documents/user_accounts/$(request.auth.uid)).data.nik) &&
+             exists(/databases/$(database)/documents/village_officials/$(get(/databases/$(database)/documents/user_accounts/$(request.auth.uid)).data.nik)) &&
+             get(/databases/$(database)/documents/village_officials/$(get(/databases/$(database)/documents/user_accounts/$(request.auth.uid)).data.nik)).data.aktif == true &&
+             get(/databases/$(database)/documents/village_officials/$(get(/databases/$(database)/documents/user_accounts/$(request.auth.uid)).data.nik)).data.boundUid == request.auth.uid;
+    }
+
+    function isActiveOfficial() {
+      return isSuperAdmin() || hasValidOfficialSession();
+    }
+
+    function isActiveKeamanan() {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/user_accounts/$(request.auth.uid)) &&
+             get(/databases/$(database)/documents/user_accounts/$(request.auth.uid)).data.role == 'keamanan' &&
+             isBoundedString(get(/databases/$(database)/documents/user_accounts/$(request.auth.uid)).data.noKta, 3, 40) &&
+             isValidNik(get(/databases/$(database)/documents/user_accounts/$(request.auth.uid)).data.nik) &&
+             exists(/databases/$(database)/documents/citizen_profiles/$(get(/databases/$(database)/documents/user_accounts/$(request.auth.uid)).data.nik)) &&
+             get(/databases/$(database)/documents/citizen_profiles/$(get(/databases/$(database)/documents/user_accounts/$(request.auth.uid)).data.nik)).data.uid == request.auth.uid &&
+             isBoundedString(get(/databases/$(database)/documents/citizen_profiles/$(get(/databases/$(database)/documents/user_accounts/$(request.auth.uid)).data.nik)).data.noKta, 3, 40);
+    }
+
+    function isValidMemberList(members) {
+      return members is list && members.size() >= 1 && members.size() <= 20;
+    }
+
+    function isVillageMember(villageId) {
+      return isActiveOfficial() &&
+             exists(/databases/$(database)/documents/villages/$(villageId)) &&
+             request.auth.uid in get(/databases/$(database)/documents/villages/$(villageId)).data.memberUids;
+    }
+
+    // --- Validation Helpers ---
+    function isValidAdminAccount(data, uid) {
+      return isBoundedString(data.uid, 1, 128) &&
+             data.uid == uid &&
+             data.nik == '1106142906000001' &&
+             isBoundedString(data.email, 3, 120) &&
+             isBoundedString(data.nama, 2, 120) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidVillageOfficial(data, nikId) {
+      return isValidNik(data.nik) &&
+             data.nik == nikId &&
+             isBoundedString(data.namaLengkap, 2, 120) &&
+             data.jabatan in [
+               'Kepala Desa (Kades / Keuchik)',
+               'Sekretaris Desa (Sekdes)',
+               'Kaur Keuangan',
+               'Kasi Pemerintahan',
+               'Kasi Pelayanan',
+               'Kaur Pembangunan',
+               'Kepala Dusun',
+               'Ketua Pemuda',
+               'Babinsa',
+               'Bhabinkamtibmas'
+             ] &&
+             isBoundedString(data.dusunTugas, 0, 60) &&
+             data.aktif is bool &&
+             isBoundedString(data.boundUid, 0, 128) &&
+             isBoundedString(data.addedByUid, 1, 128) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCitizenProfile(data, nikId) {
+      return isBoundedString(data.uid, 1, 128) &&
+             isValidNik(data.nik) &&
+             data.nik == nikId &&
+             isBoundedString(data.namaLengkap, 2, 120) &&
+             (data.noKta == '' || isBoundedString(data.noKta, 3, 40)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidUserAccount(data, uid) {
+      return isBoundedString(data.uid, 1, 128) &&
+             data.uid == uid &&
+             data.role in ['admin', 'perangkat', 'masyarakat', 'keamanan'] &&
+             isValidNik(data.nik) &&
+             isBoundedString(data.namaLengkap, 2, 120) &&
+             isBoundedString(data.jabatan, 0, 80) &&
+             isBoundedString(data.noKta, 0, 40) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidRoleClaim(data, uid) {
+      return (data.role == 'admin' && isBootstrapAdminEmail() && data.nik == '1106142906000001') ||
+             (data.role == 'perangkat' &&
+              exists(/databases/$(database)/documents/village_officials/$(data.nik)) &&
+              get(/databases/$(database)/documents/village_officials/$(data.nik)).data.aktif == true &&
+              get(/databases/$(database)/documents/village_officials/$(data.nik)).data.boundUid == uid) ||
+             (data.role == 'keamanan' &&
+              isBoundedString(data.noKta, 3, 40) &&
+              exists(/databases/$(database)/documents/citizen_profiles/$(data.nik)) &&
+              get(/databases/$(database)/documents/citizen_profiles/$(data.nik)).data.uid == uid &&
+              get(/databases/$(database)/documents/citizen_profiles/$(data.nik)).data.noKta == data.noKta) ||
+             (data.role == 'masyarakat' &&
+              data.noKta == '' &&
+              exists(/databases/$(database)/documents/citizen_profiles/$(data.nik)) &&
+              get(/databases/$(database)/documents/citizen_profiles/$(data.nik)).data.uid == uid &&
+              get(/databases/$(database)/documents/citizen_profiles/$(data.nik)).data.noKta == '');
+    }
+
+    function hasValidResidentFields(data) {
+      return data.noUrut is int && data.noUrut >= 0 && data.noUrut <= 100000 &&
+             isBoundedString(data.namaLengkap, 1, 120) &&
+             isBoundedString(data.nik, 1, 32) &&
+             isBoundedString(data.noKk, 1, 32) &&
+             isBoundedString(data.tempatLahir, 0, 80) &&
+             isBoundedString(data.tanggalLahir, 0, 20) &&
+             data.jenisKelamin in ['Lk', 'Pr'] &&
+             isBoundedString(data.shdk, 0, 60) &&
+             isBoundedString(data.agama, 0, 40) &&
+             isBoundedString(data.pendidikan, 0, 80) &&
+             isBoundedString(data.pekerjaan, 0, 80) &&
+             isBoundedString(data.namaAyah, 0, 120) &&
+             isBoundedString(data.namaIbu, 0, 120) &&
+             isBoundedString(data.alamat, 0, 200) &&
+             isBoundedString(data.rtRw, 0, 20) &&
+             isBoundedString(data.dusun, 0, 60) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function hasValidLetterFields(data) {
+      return isBoundedString(data.nomorSurat, 1, 80) &&
+             isBoundedString(data.jenisSurat, 1, 100) &&
+             isBoundedString(data.pendudukId, 1, 128) &&
+             isBoundedString(data.namaPemohon, 1, 120) &&
+             isBoundedString(data.nikPemohon, 1, 32) &&
+             isBoundedString(data.noKkPemohon, 0, 32) &&
+             isBoundedString(data.tempatTanggalLahir, 0, 120) &&
+             isBoundedString(data.jenisKelamin, 1, 20) &&
+             isBoundedString(data.agama, 0, 40) &&
+             isBoundedString(data.pekerjaan, 0, 80) &&
+             isBoundedString(data.alamatPemohon, 0, 200) &&
+             isBoundedString(data.dusunPemohon, 0, 60) &&
+             isBoundedString(data.keperluan, 1, 300) &&
+             isBoundedString(data.keteranganTambahan, 0, 400) &&
+             isBoundedString(data.namaPejabat, 1, 120) &&
+             isBoundedString(data.jabatanPejabat, 1, 120) &&
+             isBoundedString(data.tanggalSurat, 1, 40) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSeedMeta(data, userId) {
+      return isBoundedString(data.userId, 1, 128) &&
+             data.userId == userId &&
+             data.seededComplete is bool &&
+             data.totalSeeded is int && data.totalSeeded >= 0 && data.totalSeeded <= 100000 &&
+             isBoundedString(data.sourceFile, 1, 120) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidGampongResident(data) {
+      return isBoundedString(data.userId, 1, 128) &&
+             isBoundedString(data.updatedByUid, 1, 128) &&
+             data.updatedByUid == request.auth.uid &&
+             hasValidResidentFields(data);
+    }
+
+    function isValidGampongLetter(data) {
+      return isBoundedString(data.userId, 1, 128) &&
+             isBoundedString(data.updatedByUid, 1, 128) &&
+             data.updatedByUid == request.auth.uid &&
+             hasValidLetterFields(data);
+    }
+
+    function isValidAnnouncement(data) {
+      return isBoundedString(data.judul, 3, 140) &&
+             data.kategori in ['Agenda', 'Pengumuman', 'Pelayanan', 'Bantuan', 'Keamanan'] &&
+             isBoundedString(data.isi, 5, 2000) &&
+             isBoundedString(data.tanggalKegiatan, 0, 60) &&
+             isBoundedString(data.lokasi, 0, 120) &&
+             isBoundedString(data.authorUid, 1, 128) &&
+             isBoundedString(data.authorName, 1, 120) &&
+             isBoundedString(data.authorJabatan, 1, 80) &&
+             data.penting is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidLetterRequest(data) {
+      return isBoundedString(data.applicantUid, 1, 128) &&
+             isValidNik(data.applicantNik) &&
+             isBoundedString(data.applicantNama, 2, 120) &&
+             isBoundedString(data.applicantKta, 0, 40) &&
+             isBoundedString(data.jenisSurat, 3, 100) &&
+             isBoundedString(data.keperluan, 3, 300) &&
+             isBoundedString(data.catatanPemohon, 0, 400) &&
+             data.status in ['pending', 'diproses', 'selesai', 'ditolak'] &&
+             isBoundedString(data.nomorSuratTerbit, 0, 80) &&
+             isBoundedString(data.tanggapanPerangkat, 0, 400) &&
+             isBoundedString(data.handledByUid, 0, 128) &&
+             isBoundedString(data.handledByName, 0, 120) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCitizenReport(data) {
+      return isBoundedString(data.reporterUid, 1, 128) &&
+             isValidNik(data.reporterNik) &&
+             isBoundedString(data.reporterNama, 2, 120) &&
+             isBoundedString(data.reporterKta, 0, 40) &&
+             data.kategori in ['Infrastruktur', 'Keamanan & Ketertiban', 'Kebersihan', 'Sosial', 'Pelayanan', 'Lainnya'] &&
+             isBoundedString(data.judul, 3, 140) &&
+             isBoundedString(data.lokasi, 0, 120) &&
+             isBoundedString(data.isiLaporan, 5, 1500) &&
+             data.status in ['terkirim', 'ditinjau', 'selesai', 'ditolak'] &&
+             isBoundedString(data.tanggapanPerangkat, 0, 500) &&
+             isBoundedString(data.handledByUid, 0, 128) &&
+             isBoundedString(data.handledByName, 0, 120) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidResident(data, userId) {
+      return isBoundedString(data.userId, 1, 128) &&
+             data.userId == userId &&
+             hasValidResidentFields(data);
+    }
+
+    function isValidLetter(data, userId) {
+      return isBoundedString(data.userId, 1, 128) &&
+             data.userId == userId &&
+             hasValidLetterFields(data);
+    }
+
+    function isValidVillageCode(data) {
+      return isValidId(data.villageId) &&
+             isBoundedString(data.ownerId, 1, 128) &&
+             isBoundedString(data.villageName, 1, 120) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidVillage(data) {
+      return isBoundedString(data.ownerId, 1, 128) &&
+             isBoundedString(data.villageName, 1, 120) &&
+             isValidCodeId(data.joinCode) &&
+             isValidMemberList(data.memberUids) &&
+             data.ownerId in data.memberUids &&
+             data.seededComplete is bool &&
+             data.totalSeeded is int && data.totalSeeded >= 0 && data.totalSeeded <= 100000 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidJoinRequest(data, reqUid) {
+      return isBoundedString(data.requesterUid, 1, 128) &&
+             data.requesterUid == reqUid &&
+             isBoundedString(data.displayName, 1, 120) &&
+             isBoundedString(data.email, 0, 120) &&
+             isValidCodeId(data.joinCode) &&
+             isBoundedString(data.villageOwnerId, 1, 128) &&
+             data.status in ['pending', 'approved', 'rejected'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidVillageResident(data, villageId) {
+      return isBoundedString(data.userId, 1, 128) &&
+             isBoundedString(data.updatedByUid, 1, 128) &&
+             data.updatedByUid == request.auth.uid &&
+             isValidMemberList(data.memberUids) &&
+             data.memberUids == get(/databases/$(database)/documents/villages/$(villageId)).data.memberUids &&
+             hasValidResidentFields(data);
+    }
+
+    function isValidVillageLetter(data, villageId) {
+      return isBoundedString(data.userId, 1, 128) &&
+             isBoundedString(data.updatedByUid, 1, 128) &&
+             data.updatedByUid == request.auth.uid &&
+             isValidMemberList(data.memberUids) &&
+             data.memberUids == get(/databases/$(database)/documents/villages/$(villageId)).data.memberUids &&
+             hasValidLetterFields(data);
+    }
+
+    // --- 1. Super Admin Registry (NIK 1106142906000001 + Bootstrap Email) ---
+    match /admins/{uid} {
+      allow get: if isBootstrapAdminEmail() && isOwner(uid) && isValidId(uid);
+      allow list: if isBootstrapAdminEmail();
+      allow create: if isBootstrapAdminEmail() &&
+                       isOwner(uid) &&
+                       isValidId(uid) &&
+                       isValidAdminAccount(incoming(), uid) &&
+                       incoming().keys().hasAll(['uid', 'nik', 'email', 'nama', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['uid', 'nik', 'email', 'nama', 'createdAt', 'updatedAt']);
+      allow update: if isBootstrapAdminEmail() &&
+                       isOwner(uid) &&
+                       isValidId(uid) &&
+                       isValidAdminAccount(incoming(), uid) &&
+                       incoming().uid == existing().uid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['email', 'nama', 'updatedAt']);
+      allow delete: if isBootstrapAdminEmail() && isOwner(uid) && isValidId(uid);
+    }
+
+    // --- 2. Official Perangkat Desa Registry (Admin-only write; NIK lookup on login) ---
+    match /village_officials/{nik} {
+      allow get: if isSignedIn() && isValidNik(nik);
+      allow list: if isActiveOfficial();
+      allow create: if isSuperAdmin() &&
+                       isValidNik(nik) &&
+                       isValidVillageOfficial(incoming(), nik) &&
+                       incoming().addedByUid == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'nik', 'namaLengkap', 'jabatan', 'dusunTugas', 'aktif', 'boundUid', 'addedByUid', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'nik', 'namaLengkap', 'jabatan', 'dusunTugas', 'aktif', 'boundUid', 'addedByUid', 'createdAt', 'updatedAt'
+                       ]);
+      allow update: if isSignedIn() &&
+                       isValidNik(nik) &&
+                       isValidVillageOfficial(incoming(), nik) &&
+                       incoming().nik == existing().nik &&
+                       incoming().addedByUid == existing().addedByUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (isSuperAdmin() &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'namaLengkap', 'jabatan', 'dusunTugas', 'aktif', 'boundUid', 'updatedAt'
+                          ])) ||
+                         (existing().aktif == true &&
+                          (existing().boundUid == '' || existing().boundUid == request.auth.uid) &&
+                          incoming().boundUid == request.auth.uid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'boundUid', 'updatedAt'
+                          ]))
+                       );
+      allow delete: if isSuperAdmin() && isValidNik(nik);
+    }
+
+    // --- 3. Citizen Profiles (Nama + NIK + No. KTA) ---
+    match /citizen_profiles/{nik} {
+      allow get: if isSignedIn() &&
+                    isValidNik(nik) &&
+                    (resource == null || existing().uid == request.auth.uid || isActiveOfficial());
+      allow list: if isActiveOfficial();
+      allow create: if isSignedIn() &&
+                       isValidNik(nik) &&
+                       isValidCitizenProfile(incoming(), nik) &&
+                       incoming().uid == request.auth.uid &&
+                       incoming().keys().hasAll(['uid', 'nik', 'namaLengkap', 'noKta', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['uid', 'nik', 'namaLengkap', 'noKta', 'createdAt', 'updatedAt']);
+      allow update: if isSignedIn() &&
+                       isValidNik(nik) &&
+                       existing().uid == request.auth.uid &&
+                       isValidCitizenProfile(incoming(), nik) &&
+                       incoming().uid == existing().uid &&
+                       incoming().nik == existing().nik &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['namaLengkap', 'noKta', 'updatedAt']);
+      allow delete: if isSuperAdmin() ||
+                       (isSignedIn() && isValidNik(nik) && existing().uid == request.auth.uid);
+    }
+
+    // --- 4. Verified Active Session Role Binding ---
+    match /user_accounts/{uid} {
+      allow get: if (isOwner(uid) && isValidId(uid)) || isSuperAdmin();
+      allow list: if isSuperAdmin();
+      allow create: if isOwner(uid) &&
+                       isValidId(uid) &&
+                       isValidUserAccount(incoming(), uid) &&
+                       isValidRoleClaim(incoming(), uid) &&
+                       incoming().keys().hasAll(['uid', 'role', 'nik', 'namaLengkap', 'jabatan', 'noKta', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['uid', 'role', 'nik', 'namaLengkap', 'jabatan', 'noKta', 'createdAt', 'updatedAt']);
+      allow update: if isOwner(uid) &&
+                       isValidId(uid) &&
+                       isValidUserAccount(incoming(), uid) &&
+                       isValidRoleClaim(incoming(), uid) &&
+                       incoming().uid == existing().uid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'role', 'nik', 'namaLengkap', 'jabatan', 'noKta', 'updatedAt'
+                       ]);
+      allow delete: if isOwner(uid) && isValidId(uid);
+    }
+
+    // --- 5. Protected Gampong Lon Baroh Population & Letters (Officials & Admin ONLY) ---
+    match /gampong_data/{gampongId} {
+      allow read, write: if false;
+
+      match /meta/{metaId} {
+        allow get: if isActiveOfficial() && isValidId(gampongId) && isValidId(metaId);
+        allow list: if isActiveOfficial();
+        allow create: if isActiveOfficial() &&
+                         isValidId(gampongId) &&
+                         isValidId(metaId) &&
+                         isValidSeedMeta(incoming(), incoming().userId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll(['userId', 'seededComplete', 'totalSeeded', 'sourceFile', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'seededComplete', 'totalSeeded', 'sourceFile', 'createdAt', 'updatedAt']);
+        allow update: if isActiveOfficial() &&
+                         isValidId(gampongId) &&
+                         isValidId(metaId) &&
+                         isValidSeedMeta(incoming(), existing().userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['seededComplete', 'totalSeeded', 'sourceFile', 'updatedAt']);
+        allow delete: if isSuperAdmin() && isValidId(gampongId) && isValidId(metaId);
+      }
+
+      match /residents/{residentId} {
+        allow get: if isActiveOfficial() && isValidId(gampongId) && isValidId(residentId);
+        allow list: if isActiveOfficial();
+        allow create: if isActiveOfficial() &&
+                         isValidId(gampongId) &&
+                         isValidId(residentId) &&
+                         isValidGampongResident(incoming()) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'userId', 'updatedByUid', 'noUrut', 'namaLengkap', 'nik', 'noKk',
+                           'tempatLahir', 'tanggalLahir', 'jenisKelamin', 'shdk',
+                           'agama', 'pendidikan', 'pekerjaan', 'namaAyah', 'namaIbu',
+                           'alamat', 'rtRw', 'dusun', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'updatedByUid', 'noUrut', 'namaLengkap', 'nik', 'noKk',
+                           'tempatLahir', 'tanggalLahir', 'jenisKelamin', 'shdk',
+                           'agama', 'pendidikan', 'pekerjaan', 'namaAyah', 'namaIbu',
+                           'alamat', 'rtRw', 'dusun', 'createdAt', 'updatedAt'
+                         ]);
+        allow update: if isActiveOfficial() &&
+                         isValidId(gampongId) &&
+                         isValidId(residentId) &&
+                         isValidGampongResident(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'updatedByUid', 'noUrut', 'namaLengkap', 'nik', 'noKk',
+                           'tempatLahir', 'tanggalLahir', 'jenisKelamin', 'shdk',
+                           'agama', 'pendidikan', 'pekerjaan', 'namaAyah', 'namaIbu',
+                           'alamat', 'rtRw', 'dusun', 'updatedAt'
+                         ]);
+        allow delete: if isActiveOfficial() && isValidId(gampongId) && isValidId(residentId);
+      }
+
+      match /letters/{letterId} {
+        allow get: if isActiveOfficial() && isValidId(gampongId) && isValidId(letterId);
+        allow list: if isActiveOfficial();
+        allow create: if isActiveOfficial() &&
+                         isValidId(gampongId) &&
+                         isValidId(letterId) &&
+                         isValidGampongLetter(incoming()) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'userId', 'updatedByUid', 'nomorSurat', 'jenisSurat', 'pendudukId',
+                           'namaPemohon', 'nikPemohon', 'noKkPemohon', 'tempatTanggalLahir',
+                           'jenisKelamin', 'agama', 'pekerjaan', 'alamatPemohon',
+                           'dusunPemohon', 'keperluan', 'keteranganTambahan',
+                           'namaPejabat', 'jabatanPejabat', 'tanggalSurat',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'updatedByUid', 'nomorSurat', 'jenisSurat', 'pendudukId',
+                           'namaPemohon', 'nikPemohon', 'noKkPemohon', 'tempatTanggalLahir',
+                           'jenisKelamin', 'agama', 'pekerjaan', 'alamatPemohon',
+                           'dusunPemohon', 'keperluan', 'keteranganTambahan',
+                           'namaPejabat', 'jabatanPejabat', 'tanggalSurat',
+                           'createdAt', 'updatedAt'
+                         ]);
+        allow update: if isActiveOfficial() &&
+                         isValidId(gampongId) &&
+                         isValidId(letterId) &&
+                         isValidGampongLetter(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'updatedByUid', 'nomorSurat', 'jenisSurat', 'pendudukId',
+                           'namaPemohon', 'nikPemohon', 'noKkPemohon', 'tempatTanggalLahir',
+                           'jenisKelamin', 'agama', 'pekerjaan', 'alamatPemohon',
+                           'dusunPemohon', 'keperluan', 'keteranganTambahan',
+                           'namaPejabat', 'jabatanPejabat', 'tanggalSurat',
+                           'updatedAt'
+                         ]);
+        allow delete: if isActiveOfficial() && isValidId(gampongId) && isValidId(letterId);
+      }
+    }
+
+    // --- 6. Village Agendas & Information (Officials Write, All Signed-In Users Read) ---
+    match /village_announcements/{announcementId} {
+      allow get: if isSignedIn() && isValidId(announcementId);
+      allow list: if isSignedIn();
+      allow create: if isActiveOfficial() &&
+                       isValidId(announcementId) &&
+                       isValidAnnouncement(incoming()) &&
+                       incoming().authorUid == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'judul', 'kategori', 'isi', 'tanggalKegiatan', 'lokasi',
+                         'authorUid', 'authorName', 'authorJabatan', 'penting', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'judul', 'kategori', 'isi', 'tanggalKegiatan', 'lokasi',
+                         'authorUid', 'authorName', 'authorJabatan', 'penting', 'createdAt', 'updatedAt'
+                       ]);
+      allow update: if isActiveOfficial() &&
+                       isValidId(announcementId) &&
+                       isValidAnnouncement(incoming()) &&
+                       incoming().authorUid == existing().authorUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'judul', 'kategori', 'isi', 'tanggalKegiatan', 'lokasi',
+                         'penting', 'updatedAt'
+                       ]);
+      allow delete: if isActiveOfficial() && isValidId(announcementId);
+    }
+
+    // --- 7. Citizen Letter Requests (Citizen Own Read/Create, Official Process) ---
+    match /letter_requests/{requestId} {
+      allow get: if isSignedIn() &&
+                    isValidId(requestId) &&
+                    (existing().applicantUid == request.auth.uid || isActiveOfficial());
+      allow list: if isSignedIn() &&
+                     (existing().applicantUid == request.auth.uid || isActiveOfficial());
+      allow create: if isSignedIn() &&
+                       isValidId(requestId) &&
+                       isValidLetterRequest(incoming()) &&
+                       incoming().applicantUid == request.auth.uid &&
+                       incoming().status == 'pending' &&
+                       incoming().handledByUid == '' &&
+                       incoming().nomorSuratTerbit == '' &&
+                       incoming().keys().hasAll([
+                         'applicantUid', 'applicantNik', 'applicantNama', 'applicantKta',
+                         'jenisSurat', 'keperluan', 'catatanPemohon', 'status',
+                         'nomorSuratTerbit', 'tanggapanPerangkat', 'handledByUid', 'handledByName',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'applicantUid', 'applicantNik', 'applicantNama', 'applicantKta',
+                         'jenisSurat', 'keperluan', 'catatanPemohon', 'status',
+                         'nomorSuratTerbit', 'tanggapanPerangkat', 'handledByUid', 'handledByName',
+                         'createdAt', 'updatedAt'
+                       ]);
+      allow update: if isActiveOfficial() &&
+                       isValidId(requestId) &&
+                       isValidLetterRequest(incoming()) &&
+                       incoming().applicantUid == existing().applicantUid &&
+                       incoming().applicantNik == existing().applicantNik &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().handledByUid == request.auth.uid &&
+                       (isSuperAdmin() || !(existing().status in ['selesai', 'ditolak'])) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'status', 'nomorSuratTerbit', 'tanggapanPerangkat', 'handledByUid', 'handledByName', 'updatedAt'
+                       ]);
+      allow delete: if isActiveOfficial() ||
+                       (isSignedIn() && isValidId(requestId) && existing().applicantUid == request.auth.uid && existing().status == 'pending');
+    }
+
+    // --- 8. Citizen Reports (Citizen Own Read/Create, Keamanan Kamtibmas Read/Respond, Official Process) ---
+    match /citizen_reports/{reportId} {
+      allow get: if isSignedIn() &&
+                    isValidId(reportId) &&
+                    (existing().reporterUid == request.auth.uid ||
+                     isActiveOfficial() ||
+                     (isActiveKeamanan() && existing().kategori == 'Keamanan & Ketertiban'));
+      allow list: if isSignedIn() &&
+                     (existing().reporterUid == request.auth.uid ||
+                      isActiveOfficial() ||
+                      (isActiveKeamanan() && existing().kategori == 'Keamanan & Ketertiban'));
+      allow create: if isSignedIn() &&
+                       isValidId(reportId) &&
+                       isValidCitizenReport(incoming()) &&
+                       incoming().reporterUid == request.auth.uid &&
+                       incoming().status == 'terkirim' &&
+                       incoming().handledByUid == '' &&
+                       incoming().keys().hasAll([
+                         'reporterUid', 'reporterNik', 'reporterNama', 'reporterKta',
+                         'kategori', 'judul', 'lokasi', 'isiLaporan', 'status',
+                         'tanggapanPerangkat', 'handledByUid', 'handledByName',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'reporterUid', 'reporterNik', 'reporterNama', 'reporterKta',
+                         'kategori', 'judul', 'lokasi', 'isiLaporan', 'status',
+                         'tanggapanPerangkat', 'handledByUid', 'handledByName',
+                         'createdAt', 'updatedAt'
+                       ]);
+      allow update: if (isActiveOfficial() ||
+                        (isActiveKeamanan() && existing().kategori == 'Keamanan & Ketertiban')) &&
+                       isValidId(reportId) &&
+                       isValidCitizenReport(incoming()) &&
+                       incoming().reporterUid == existing().reporterUid &&
+                       incoming().reporterNik == existing().reporterNik &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().handledByUid == request.auth.uid &&
+                       (isSuperAdmin() || !(existing().status in ['selesai', 'ditolak'])) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'status', 'tanggapanPerangkat', 'handledByUid', 'handledByName', 'updatedAt'
+                       ]);
+      allow delete: if isActiveOfficial() ||
+                       (isSignedIn() && isValidId(reportId) && existing().reporterUid == request.auth.uid && existing().status == 'terkirim');
+    }
+
+    // --- 9. Legacy Personal & Team Collections (Strictly Gated Behind Active Official Access) ---
+    match /users/{userId} {
+      allow read, write: if false;
+
+      match /meta/{metaId} {
+        allow get: if isActiveOfficial() && isOwner(userId) && isValidId(metaId);
+        allow list: if isActiveOfficial() && isOwner(userId);
+        allow create: if isActiveOfficial() && isOwner(userId) && isValidId(metaId) && isValidSeedMeta(incoming(), userId);
+        allow update: if isActiveOfficial() && isOwner(userId) && isValidId(metaId) && isValidSeedMeta(incoming(), userId);
+        allow delete: if isActiveOfficial() && isOwner(userId) && isValidId(metaId);
+      }
+
+      match /residents/{residentId} {
+        allow get: if isActiveOfficial() && isOwner(userId) && isValidId(residentId);
+        allow list: if isActiveOfficial() && isOwner(userId);
+        allow create: if isActiveOfficial() && isOwner(userId) && isValidId(residentId) && isValidResident(incoming(), userId);
+        allow update: if isActiveOfficial() && isOwner(userId) && isValidId(residentId) && isValidResident(incoming(), userId);
+        allow delete: if isActiveOfficial() && isOwner(userId) && isValidId(residentId);
+      }
+
+      match /letters/{letterId} {
+        allow get: if isActiveOfficial() && isOwner(userId) && isValidId(letterId);
+        allow list: if isActiveOfficial() && isOwner(userId);
+        allow create: if isActiveOfficial() && isOwner(userId) && isValidId(letterId) && isValidLetter(incoming(), userId);
+        allow update: if isActiveOfficial() && isOwner(userId) && isValidId(letterId) && isValidLetter(incoming(), userId);
+        allow delete: if isActiveOfficial() && isOwner(userId) && isValidId(letterId);
+      }
+    }
+
+    match /village_codes/{codeId} {
+      allow get: if isActiveOfficial() && isValidCodeId(codeId);
+      allow list: if false;
+      allow create, update, delete: if isActiveOfficial() && isValidCodeId(codeId);
+    }
+
+    match /villages/{villageId} {
+      allow get: if isActiveOfficial() && isValidId(villageId) && (request.auth.uid in existing().memberUids);
+      allow list: if isActiveOfficial() && (request.auth.uid in existing().memberUids);
+      allow create: if isActiveOfficial() && isValidId(villageId) && isValidVillage(incoming()) && incoming().ownerId == request.auth.uid;
+      allow update: if isActiveOfficial() && isValidId(villageId) && isValidVillage(incoming()) && existing().ownerId == request.auth.uid;
+      allow delete: if isActiveOfficial() && isValidId(villageId) && existing().ownerId == request.auth.uid;
+
+      match /joinRequests/{reqUid} {
+        allow get: if isActiveOfficial() && isValidId(villageId) && isValidId(reqUid);
+        allow list: if isActiveOfficial() && existing().villageOwnerId == request.auth.uid;
+        allow create, update, delete: if isActiveOfficial() && isValidId(villageId) && isValidId(reqUid);
+      }
+
+      match /residents/{residentId} {
+        allow get: if isVillageMember(villageId) && isValidId(residentId) && (request.auth.uid in existing().memberUids);
+        allow list: if isActiveOfficial() && (request.auth.uid in existing().memberUids);
+        allow create: if isVillageMember(villageId) && isValidId(residentId) && isValidVillageResident(incoming(), villageId);
+        allow update: if isVillageMember(villageId) && isValidId(residentId) && isValidVillageResident(incoming(), villageId);
+        allow delete: if isVillageMember(villageId) && isValidId(residentId);
+      }
+
+      match /letters/{letterId} {
+        allow get: if isVillageMember(villageId) && isValidId(letterId) && (request.auth.uid in existing().memberUids);
+        allow list: if isActiveOfficial() && (request.auth.uid in existing().memberUids);
+        allow create: if isVillageMember(villageId) && isValidId(letterId) && isValidVillageLetter(incoming(), villageId);
+        allow update: if isVillageMember(villageId) && isValidId(letterId) && isValidVillageLetter(incoming(), villageId);
+        allow delete: if isVillageMember(villageId) && isValidId(letterId);
+      }
+    }
+  }
+}
